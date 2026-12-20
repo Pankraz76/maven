@@ -1,0 +1,3 @@
+/** G. */
+public class G {
+}
