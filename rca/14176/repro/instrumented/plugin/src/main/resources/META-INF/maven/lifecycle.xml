@@ -1,0 +1,3 @@
+<lifecycles><lifecycle><id>instr</id><phases>
+  <phase><id>process-classes</id><configuration><mode>instrumented</mode></configuration></phase>
+</phases></lifecycle></lifecycles>

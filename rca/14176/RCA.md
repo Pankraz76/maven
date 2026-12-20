@@ -21,8 +21,8 @@
 - **Master already has that flaw.** The internal skip logic the proposal wants to extend silently drops a goal
   execution that never ran (section 4). That is a separate bug and should be fixed first.
 - **Recommendation.** Reuse only executions that *completed*, matched on goal, execution ID, configuration and project
-  instance. Open PR [#14231](https://github.com/apache/maven/pull/14231) already does most of this; it needs one fix for
-  the concurrent builder. Users can avoid the repeats today with the no-fork report goals (section 7).
+  instance. Open PR [#14231](https://github.com/apache/maven/pull/14231) does this, since `65d3ffbd9e` in both builders
+  (tests in section 8). Users can avoid the repeats today with the no-fork report goals (section 7).
 
 ## 2. Symptom, reproduced
 
@@ -134,6 +134,9 @@ with wrong output, which is worse than the repeated work they save.
 
 ## 6. Options compared
 
+This compares PR #14231 as it was at `dee5763ef8`. Its next commit, `65d3ffbd9e`, removed the phase from the key;
+section 8 has the results for it.
+
 The **alternative** records an execution when it *succeeds*, through the existing `MojoExecutionListener`, per project
 instance. The public method then drops from the *start* of a fork each execution with the same goal, execution ID and
 configuration. At the first one that differs, the rest of the fork stays. `clean` empties the record.
@@ -189,8 +192,8 @@ from the command line, uses the goal ID alone, and helps only one caller.
    ```
 2. **First fix, [#14366](https://github.com/apache/maven/issues/14366):** match on goal *and* execution ID in master's internal check (section 4). It loses work
    silently, so it matters more than the repeats.
-3. **Then #14176:** build on PR #14231 rather than start a competing one. Ask for the phase to be dropped from the key and
-   for a `-b concurrent` test, and suggest the listener as the simpler hook.
+3. **Then #14176:** build on PR #14231 rather than start a competing one. The phase is out of the key and a
+   `-b concurrent` test is in since `65d3ffbd9e`. The listener stays an optional simplification.
 4. **3.10.x:** leave it alone and point to the no-fork reports.
 
 ### Acceptance cases for any fix
@@ -200,13 +203,50 @@ from the command line, uses the goal ID alone, and helps only one caller.
 - A report with an instrumenting lifecycle still runs its own tests.
 - A failed goal is never treated as completed.
 
-## 8. Not verified
+## 8. Remaining tests, PR #14231 at `65d3ffbd9e`
 
-- Cases 1 to 4 with `-b concurrent`; they were run with the default builder only.
-- Multi-module builds, aggregator reports and parallel builds (`-T`).
-- Instrumenting lifecycles, and the time saved on a large project.
+Asked for in [the issue](https://github.com/apache/maven/issues/14176#issuecomment-7888773290). Compared with the PR's own
+merge base `f091185ff5`, so every difference comes from the PR.
+
+Goals repeated (base → PR). All 48 builds succeeded on both versions, and each test class ran once.
+
+| Build | Default builder | `-b concurrent` |
+|---|---|---|
+| `issue-case`: `clean test site` | 7 → 1 | 7 → 1 |
+| `second-execution`: `compile site` | 1 → 0, `late` runs | 1 → 0, `late` runs |
+| `generated-sources`: `site` | 1 → 1, compiles | 1 → 1, compiles |
+| `issue-case`: `site test` | 7 → 7, results in the report | 7 → 7, results in the report |
+| `issue-case`: `test clean site` | 7 → 7, classes present | 7 → 1, see below |
+| `multi-module`: `clean test site` | 14 → 2 | 14 → 2 |
+| the same with `-T 4` | 14 → 2 | 14 → 2 |
+| `multi-module`: `-Paggregate clean test site` | 26 → 14 | 26 → 4 |
+| the same with `-T 4` | 26 → 14 | 26 → 5 (depends on timing) |
+| `instrumented`: `clean test site` | 18 → 10 | 18 → 10 |
+| `instrumented`: `clean site` | 12 → 12 | 12 → 12 |
+
+- **Parallel builds repeated:** `multi-module` with `-T 4` 5 times, with `-b concurrent -T 4` 12 times, and the same with
+  `-Paggregate` 12 times, on both versions. Every run succeeded with all classes, test results and Javadoc pages.
+- **Instrumented lifecycle:** the PR runs the plain goal again after the instrumented fork, as master does, so no report
+  reuses instrumented output.
+- **Aggregators:** with the default builder the parent's site runs before the modules and their `clean`, so those
+  14 repeats are needed.
+- **`-b concurrent test clean site`** runs `clean` last and leaves no `target/`. The base version does the same, so it is
+  not caused by the PR.
+
+**Maven's own tests:** the full `Java CI` workflow on master `bff9e8e` plus the PR,
+[run 50645591398](https://github.com/Pankraz76/maven/actions/runs/50645591398), branch `WIP-ci-14231` (the PR and a
+one-line CI trigger, not for merging). All jobs are green on the second attempt: Linux, macOS and Windows with JDK 17, 25
+and 27, and Linux with 28-ea. Each integration job runs 1183 tests, including the PR's own `MavenITgh14176ReportForkTest`
+with its `-b concurrent` case.
+
+In the first attempt, five macOS jobs never got a runner, and one test failed on Windows with JDK 25:
+`MavenITmng5102MixinsTest.testWithPath`, "groupId cannot be null". That is the known intermittent failure
+[#14297](https://github.com/apache/maven/issues/14297), also seen on master. The re-run passed.
+
+### Still not verified
+
+- The time saved on a large project.
 - `maven-4.0.x` was not built. It contains the MNG-6566 commit, so section 4 should apply.
-- Maven's own test suites were not run against the prototypes. They were throwaway and are not on this branch.
 
 ## 9. Reproduce
 
@@ -221,3 +261,5 @@ Run in the named folder below `repro/`:
 | `two-reports` | `mvn site test` | `ATest` in `target/site/surefire.html` |
 | `two-reports` | `mvn test clean site` | `target/classes/A.class` |
 | `no-fork-reports` | `mvn clean test site` | no goal after `site:site` |
+| `multi-module` | `mvn clean test site`, also with `-T 4`, `-b concurrent`, `-Paggregate` | goals listed after each `site:site` |
+| `instrumented` | `mvn install` in `plugin`, then `mvn clean test site` in `project` | `MARK plain` after `MARK instrumented` |
