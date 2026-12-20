@@ -78,6 +78,8 @@ a direct goal call and a phase binding, not the public API.
 
 ## 4. Related bug already in master: an execution that never ran is skipped
 
+Filed as [#14366](https://github.com/apache/maven/issues/14366).
+
 The skip check compares `MojoDescriptor.getId()`, which is plugin, version and goal, without the execution ID
 ([L431-L432](https://github.com/apache/maven/blob/bff9e8e4772e2fd44b7e011ac7627cca8c5ab9f6/impl/maven-core/src/main/java/org/apache/maven/lifecycle/internal/DefaultLifecycleExecutionPlanCalculator.java#L431-L432)).
 Two executions of one goal therefore count as the same thing.
@@ -182,7 +184,7 @@ from the command line, uses the goal ID alone, and helps only one caller.
    <report>javadoc-no-fork</report> <report>test-javadoc-no-fork</report>   <!-- maven-javadoc-plugin -->
    <report>report-only</report>                                             <!-- maven-surefire-report-plugin -->
    ```
-2. **First fix, its own issue:** match on goal *and* execution ID in master's internal check (section 4). It loses work
+2. **First fix, [#14366](https://github.com/apache/maven/issues/14366):** match on goal *and* execution ID in master's internal check (section 4). It loses work
    silently, so it matters more than the repeats.
 3. **Then #14176:** build on PR #14231 rather than start a competing one. Ask for the phase to be dropped from the key and
    for a `-b concurrent` test, and suggest the listener as the simpler hook.
