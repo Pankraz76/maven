@@ -19,7 +19,7 @@ name: Java CI
 
 on:
   push:
-    branches: [ master ]
+    branches: [ master, WIP-ci-14231 ]
   pull_request:
     branches: [ master ]
 
