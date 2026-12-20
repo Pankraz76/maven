@@ -95,6 +95,8 @@ mvn compile org.apache.maven.plugins:maven-surefire-report-plugin:3.5.3:report
 | 3.10.2 | runs twice | runs |
 | master | runs once | **never runs, no warning, BUILD SUCCESS** |
 
+With `-b concurrent`, master skips `late` as well; the cause there was not traced.
+
 The same would hit `exec:java`, code generators or any other goal bound twice. `mvn compile site` is correct today only
 *because* the public API does not use this logic.
 
@@ -154,7 +156,8 @@ purpose, and surefire then skips itself.
 **Why PR #14231 has no effect in the concurrent builder:** its key contains the phase name. The fork asks for
 phase `after:resources`, but the concurrent builder recorded `resources:resources` under `process-resources`. The first lookup
 misses, so the whole fork is kept. Dropping the phase from the key is enough: the PR then repeats one goal in both builders,
-like the alternative.
+like the alternative. Reported to the author in
+[a comment on the PR](https://github.com/apache/maven/pull/14231#issuecomment-7887568794).
 
 **Why the listener:** `DefaultBuildPluginManager` calls it after every successful goal, in both builders
 ([L247](https://github.com/apache/maven/blob/bff9e8e4772e2fd44b7e011ac7627cca8c5ab9f6/impl/maven-core/src/main/java/org/apache/maven/plugin/DefaultBuildPluginManager.java#L247))
